@@ -1205,6 +1205,9 @@ var SB_KEY = 'sb_publishable_bEcwi_AXiEDMFmejZ8LSdw_OPuSFB3H';
 
 function sbHeaders(extra){
   var h = {'apikey': SB_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation'};
+  var pw = window._adminPw || '';
+  if(!pw){ try{ pw = sessionStorage.getItem('cc_admin_pw') || ''; }catch(e){} }
+  if(pw) h['x-admin-key'] = pw;
   if(extra) Object.assign(h, extra);
   return h;
 }
@@ -1265,26 +1268,25 @@ async function _deleteScreenshotFile(url){
 // ══════════════════════════════════════════════════════════
 // ADMIN AUTH — password check only (no Supabase Auth needed)
 // ══════════════════════════════════════════════════════════
-// Password is never stored in plaintext here — only its SHA-256 hash is kept,
-// so it can't be read directly from the page source / dev tools.
-var ADMIN_PASS_HASH = '9ea7366f8f4b6b65375bd80457bbf9e208fae4b35434e457ec2050a887a99dc8';
-
-async function _sha256Hex(str){
-  var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
-  return Array.prototype.map.call(new Uint8Array(buf), function(b){
-    return ('0'+b.toString(16)).slice(-2);
-  }).join('');
-}
-
+// The password is checked by the database (admin_ok), never stored in this file.
+// It is sent as the x-admin-key header on every request; the database only
+// allows admin actions when that header matches.
 async function checkPass(){
   var v = document.getElementById('admin-pass').value;
-  var hash = await _sha256Hex(v);
-  if(hash === ADMIN_PASS_HASH){
-    try{ sessionStorage.setItem('cc_admin_auth','1'); }catch(e){}
-    showPanel();
-  } else {
-    document.getElementById('gate-err').classList.add('show');
-  }
+  var errEl = document.getElementById('gate-err');
+  try{
+    window._adminPw = v;
+    var r = await fetch(SB_URL + '/rpc/admin_ok', {method:'POST', headers: sbHeaders(), body:'{}'});
+    var ok = r.ok ? await r.json() : false;
+    if(ok === true){
+      try{ sessionStorage.setItem('cc_admin_pw', v); }catch(e){}
+      errEl.classList.remove('show');
+      showPanel();
+      return;
+    }
+  }catch(e){}
+  window._adminPw = '';
+  errEl.classList.add('show');
 }
 
 var _autoRefresh = null;
@@ -1299,7 +1301,8 @@ function showPanel(){
 }
 
 function doAdminLogout(){
-  try{ sessionStorage.removeItem('cc_admin_auth'); }catch(e){}
+  try{ sessionStorage.removeItem('cc_admin_pw'); sessionStorage.removeItem('cc_admin_auth'); }catch(e){}
+  window._adminPw = '';
   if(_autoRefresh){ clearInterval(_autoRefresh); _autoRefresh = null; }
   document.getElementById('panel').style.display = 'none';
   document.getElementById('gate').style.display = 'flex';
@@ -1309,7 +1312,7 @@ function doAdminLogout(){
 
 window.addEventListener('load', function(){
   try{
-    if(sessionStorage.getItem('cc_admin_auth') === '1') showPanel();
+    if(sessionStorage.getItem('cc_admin_pw')) showPanel();
   }catch(e){}
 });
 
