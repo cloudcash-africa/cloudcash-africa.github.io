@@ -1200,8 +1200,8 @@ td{padding:.8rem 1.1rem;font-size:13px;color:var(--text);vertical-align:middle}
 // ══════════════════════════════════════════════════════════
 // SUPABASE CONFIG
 // ══════════════════════════════════════════════════════════
-var SB_URL = 'https://imkvswflqbdmzzscfhnj.supabase.co/rest/v1';
-var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlta3Zzd2ZscWJkbXp6c2NmaG5qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5NTI3MjYsImV4cCI6MjEwNDUyODcyNn0.SmiEwAedvdAzoGuI_I81R_fk9Hxr8psHEGVAQBPKzFg';
+var SB_URL = 'https://tlydcjbyfesovmwlknce.supabase.co/rest/v1';
+var SB_KEY = 'sb_publishable_bEcwi_AXiEDMFmejZ8LSdw_OPuSFB3H';
 
 function sbHeaders(extra){
   var h = {'apikey': SB_KEY, 'Content-Type': 'application/json', 'Prefer': 'return=representation'};
@@ -1253,10 +1253,10 @@ async function _deleteScreenshotFile(url){
     var slashIdx = afterPublic.indexOf('/');
     var bucket = afterPublic.substring(0, slashIdx);
     var path = afterPublic.substring(slashIdx + 1);
-    var STORAGE_BASE = 'https://imkvswflqbdmzzscfhnj.supabase.co/storage/v1/object/';
+    var STORAGE_BASE = 'https://tlydcjbyfesovmwlknce.supabase.co/storage/v1/object/';
     var r = await fetch(STORAGE_BASE + bucket + '/' + path, {
       method: 'DELETE',
-      headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY }
+      headers: { 'apikey': SB_KEY }
     });
     if(!r.ok){ console.warn('Screenshot delete failed:', await r.text()); }
   }catch(e){ console.warn('Screenshot delete error:', e); }

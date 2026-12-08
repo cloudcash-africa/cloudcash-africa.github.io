@@ -1802,8 +1802,8 @@ html,body{height:100%;height:100dvh;overflow:hidden;font-family:'Segoe UI',syste
 // ══════════════════════════════════════════════════════════
 // SUPABASE CONFIG
 // ══════════════════════════════════════════════════════════
-var SB_URL = 'https://imkvswflqbdmzzscfhnj.supabase.co/rest/v1';
-var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlta3Zzd2ZscWJkbXp6c2NmaG5qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5NTI3MjYsImV4cCI6MjEwNDUyODcyNn0.SmiEwAedvdAzoGuI_I81R_fk9Hxr8psHEGVAQBPKzFg';
+var SB_URL = 'https://tlydcjbyfesovmwlknce.supabase.co/rest/v1';
+var SB_KEY = 'sb_publishable_bEcwi_AXiEDMFmejZ8LSdw_OPuSFB3H';
 
 // ══════════════════════════════════════════════════════════
 // SUPABASE REST HELPERS
@@ -3130,17 +3130,17 @@ async function _uploadScreenshot(file){
   try{
     var ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
     var path = 'premium/' + S.id + '_' + Date.now() + '.' + ext;
-    var SB_STORAGE = 'https://imkvswflqbdmzzscfhnj.supabase.co/storage/v1/object/';
+    var SB_STORAGE = 'https://tlydcjbyfesovmwlknce.supabase.co/storage/v1/object/';
     var uploadResp = await fetch(SB_STORAGE + 'premium-screenshots/' + path, {
       method: 'POST',
       headers: {
-        'apikey': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlta3Zzd2ZscWJkbXp6c2NmaG5qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5NTI3MjYsImV4cCI6MjEwNDUyODcyNn0.SmiEwAedvdAzoGuI_I81R_fk9Hxr8psHEGVAQBPKzFg',
+        'apikey': 'sb_publishable_bEcwi_AXiEDMFmejZ8LSdw_OPuSFB3H',
         'Content-Type': file.type || 'image/jpeg'
       },
       body: file
     });
     if(uploadResp.ok){
-      var publicUrl = 'https://imkvswflqbdmzzscfhnj.supabase.co/storage/v1/object/public/premium-screenshots/' + path;
+      var publicUrl = 'https://tlydcjbyfesovmwlknce.supabase.co/storage/v1/object/public/premium-screenshots/' + path;
       return publicUrl;
     }
   }catch(e){ console.warn('Screenshot upload failed, using base64 fallback', e); }
@@ -4782,17 +4782,17 @@ async function _uploadSponsoredScreenshot(file){
   try{
     var ext=(file.name.split('.').pop()||'jpg').toLowerCase();
     var path='sponsored/'+S.id+'_'+Date.now()+'.'+ext;
-    var SB_STORAGE='https://imkvswflqbdmzzscfhnj.supabase.co/storage/v1/object/';
+    var SB_STORAGE='https://tlydcjbyfesovmwlknce.supabase.co/storage/v1/object/';
     var uploadResp=await fetch(SB_STORAGE+'sponsored-screenshots/'+path,{
       method:'POST',
       headers:{
-        'apikey':'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlta3Zzd2ZscWJkbXp6c2NmaG5qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5NTI3MjYsImV4cCI6MjEwNDUyODcyNn0.SmiEwAedvdAzoGuI_I81R_fk9Hxr8psHEGVAQBPKzFg',
+        'apikey':'sb_publishable_bEcwi_AXiEDMFmejZ8LSdw_OPuSFB3H',
         'Content-Type':file.type||'image/jpeg'
       },
       body:file
     });
     if(uploadResp.ok){
-      return 'https://imkvswflqbdmzzscfhnj.supabase.co/storage/v1/object/public/sponsored-screenshots/'+path;
+      return 'https://tlydcjbyfesovmwlknce.supabase.co/storage/v1/object/public/sponsored-screenshots/'+path;
     }
   }catch(e){console.warn('Sponsored screenshot upload failed, using base64 fallback',e);}
   return new Promise(function(res){
