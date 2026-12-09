@@ -1210,7 +1210,6 @@ html,body{height:100%;height:100dvh;overflow:hidden;font-family:'Segoe UI',syste
     </div>
     <div style="font-size:13px;color:var(--muted)" id="wait-status-text">Reward granted automatically</div>
     <div style="font-size:15px;font-weight:700;color:var(--text);margin-top:1rem;line-height:1.6" id="wait-main-msg">Your task link has opened.<br>Stay on this page!</div>
-    <div id="wait-debug" style="font-size:10px;color:#9AA5A0;margin-top:.6rem;font-family:monospace"></div>
     <div class="wait-note" id="wait-reminder"><i class="ti ti-alert-triangle" style="font-size:16px;flex-shrink:0;color:var(--goldd)"></i><div>⚠ <strong>Keep this CloudCash tab open.</strong><br>Your reward timer is running here. Return here after completing the sponsor page.</div></div>
     <div id="wait-fail-notice" style="display:none;width:100%;margin-top:1.25rem">
       <div style="background:var(--redl);border:2px solid var(--red);border-radius:var(--rsm);padding:1.25rem;text-align:center">
@@ -4810,17 +4809,11 @@ var currentTaskReward=100;
 var _lastTick=0;            // ms — last time the away-watcher ran
 var _awayWatch=null;        // 1 s watcher that works even if browser events are missed
 var _leavePoll=false;       // true when the watcher (not an event) noticed the user leaving
-var _dbg={v:0,b:0,t:0};     // counters shown on the timer screen (temporary diagnostics)
+var _dbg={v:0,b:0,t:0};     // internal counters (not shown)
 
 function _waitScreenActive(){
   var ws=document.getElementById('screen-waiting');
   return !!(ws&&ws.classList.contains('active'));
-}
-
-function _dbgShow(){
-  var el=document.getElementById('wait-debug'); if(!el)return;
-  var away=_awayAccumMs+(_leaveTs?(Date.now()-_leaveTs):0);
-  el.textContent='away '+Math.round(away/1000)+'s | vis '+_dbg.v+' blur '+_dbg.b+' gap '+_dbg.t+' | '+(document.hidden?'hidden':'visible')+(_engagementValid?' | ok':'');
 }
 
 function _bindVisibility(){
@@ -4843,14 +4836,14 @@ function _bindVisibility(){
 // The user is back on CloudCash: add up the time they were away and decide.
 // soft=true (focus event) can only confirm a visit, never fail the task.
 function _backFromAway(soft){
-  if(!_leaveTs){_dbgShow();return;}
+  if(!_leaveTs){return;}
   _awayAccumMs+=Date.now()-_leaveTs;
   _leaveTs=0;
   _leavePoll=false;
   _lastTick=Date.now();
   if(_awayAccumMs>=20000) _markEngaged();
   else if(!soft) _showTaskFailed();
-  _dbgShow();
+  
 }
 
 // 20 s away confirmed
@@ -4876,7 +4869,7 @@ function _onVisibilityChange(ev){
   _dbg.v++;
   if(hidden){ if(!_leaveTs)_leaveTs=Date.now(); }
   else{ _backFromAway(false); }
-  _dbgShow();
+  
 }
 
 // Runs every second while the timer screen is open. It catches cases where the
@@ -4892,7 +4885,7 @@ function _startAwayWatch(){
     if(!_leaveTs && document.hidden){ _leaveTs=now; _leavePoll=true; }   // missed "hidden" event
     else if(_leaveTs && _leavePoll && !document.hidden){ _backFromAway(true); } // missed "visible" event
     if(!_engagementValid && !_leaveTs && _awayAccumMs>=20000) _markEngaged();
-    _dbgShow();
+    
   },1000);
 }
 
