@@ -4810,14 +4810,21 @@ function _bindVisibility(){
   if(_visibilityBound)return;
   _visibilityBound=true;
   document.addEventListener('visibilitychange',_onVisibilityChange);
+  // Some Android/PWA setups only report leaving/returning through these events
+  window.addEventListener('pagehide',_onVisibilityChange);
+  window.addEventListener('pageshow',_onVisibilityChange);
 }
 
-function _onVisibilityChange(){
+function _onVisibilityChange(ev){
   // Only act while the waiting screen is active
   var ws=document.getElementById('screen-waiting');
   if(!ws||!ws.classList.contains('active'))return;
 
-  if(document.hidden){
+  var _hidden=document.hidden;
+  if(ev&&ev.type==='pagehide')_hidden=true;
+  else if(ev&&ev.type==='pageshow')_hidden=false;
+
+  if(_hidden){
     // User switched away to advertiser tab
     _leaveTs=Date.now();
   } else {
@@ -4920,7 +4927,7 @@ function _runCountdown(){
         // Duration elapsed but we haven't confirmed 20s on the advertiser
         // page yet — pause here and wait for them to return to CloudCash.
         document.getElementById('wait-status-text').textContent='Almost done — waiting to confirm you visited the advertiser page';
-        document.getElementById('wait-main-msg').innerHTML='Go back to the task page, then return here to finish.';
+        document.getElementById('wait-main-msg').innerHTML='Open the advertiser page and stay on it for at least 20 seconds, then come back here to finish.';
       }
     }
   },1000);
