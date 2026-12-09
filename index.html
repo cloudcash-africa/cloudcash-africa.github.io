@@ -1210,6 +1210,7 @@ html,body{height:100%;height:100dvh;overflow:hidden;font-family:'Segoe UI',syste
     </div>
     <div style="font-size:13px;color:var(--muted)" id="wait-status-text">Reward granted automatically</div>
     <div style="font-size:15px;font-weight:700;color:var(--text);margin-top:1rem;line-height:1.6" id="wait-main-msg">Your task link has opened.<br>Stay on this page!</div>
+    <div id="wait-debug" style="font-size:10px;color:#9AA5A0;margin-top:.6rem;font-family:monospace"></div>
     <div class="wait-note" id="wait-reminder"><i class="ti ti-alert-triangle" style="font-size:16px;flex-shrink:0;color:var(--goldd)"></i><div>⚠ <strong>Keep this CloudCash tab open.</strong><br>Your reward timer is running here. Return here after completing the sponsor page.</div></div>
     <div id="wait-fail-notice" style="display:none;width:100%;margin-top:1.25rem">
       <div style="background:var(--redl);border:2px solid var(--red);border-radius:var(--rsm);padding:1.25rem;text-align:center">
@@ -4806,6 +4807,22 @@ var _countdownFinished=false; // true once the visible countdown has ticked down
 var currentTaskDuration=30;
 var currentTaskReward=100;
 
+var _lastTick=0;            // ms — last time the away-watcher ran
+var _awayWatch=null;        // 1 s watcher that works even if browser events are missed
+var _leavePoll=false;       // true when the watcher (not an event) noticed the user leaving
+var _dbg={v:0,b:0,t:0};     // counters shown on the timer screen (temporary diagnostics)
+
+function _waitScreenActive(){
+  var ws=document.getElementById('screen-waiting');
+  return !!(ws&&ws.classList.contains('active'));
+}
+
+function _dbgShow(){
+  var el=document.getElementById('wait-debug'); if(!el)return;
+  var away=_awayAccumMs+(_leaveTs?(Date.now()-_leaveTs):0);
+  el.textContent='away '+Math.round(away/1000)+'s | vis '+_dbg.v+' blur '+_dbg.b+' gap '+_dbg.t+' | '+(document.hidden?'hidden':'visible')+(_engagementValid?' | ok':'');
+}
+
 function _bindVisibility(){
   if(_visibilityBound)return;
   _visibilityBound=true;
@@ -4813,51 +4830,70 @@ function _bindVisibility(){
   // Some Android/PWA setups only report leaving/returning through these events
   window.addEventListener('pagehide',_onVisibilityChange);
   window.addEventListener('pageshow',_onVisibilityChange);
+  window.addEventListener('blur',function(){
+    if(!_waitScreenActive())return;
+    _dbg.b++; if(!_leaveTs)_leaveTs=Date.now();
+  });
+  window.addEventListener('focus',function(){
+    if(!_waitScreenActive())return;
+    _backFromAway(true);
+  });
+}
+
+// The user is back on CloudCash: add up the time they were away and decide.
+// soft=true (focus event) can only confirm a visit, never fail the task.
+function _backFromAway(soft){
+  if(!_leaveTs){_dbgShow();return;}
+  _awayAccumMs+=Date.now()-_leaveTs;
+  _leaveTs=0;
+  _leavePoll=false;
+  _lastTick=Date.now();
+  if(_awayAccumMs>=20000) _markEngaged();
+  else if(!soft) _showTaskFailed();
+  _dbgShow();
+}
+
+// 20 s away confirmed
+function _markEngaged(){
+  if(_engagementValid)return;
+  _engagementValid=true;
+  document.getElementById('wait-fail-notice').style.display='none';
+  if(_engagementTimeoutId){clearTimeout(_engagementTimeoutId);_engagementTimeoutId=null;}
+  if(_countdownFinished){
+    _completeWait();
+  }else{
+    document.getElementById('wait-reminder').style.display='flex';
+    document.getElementById('wait-status-text').textContent='Engagement confirmed — reward incoming!';
+    document.getElementById('wait-main-msg').innerHTML='Great! Stay on this page while the timer finishes.';
+  }
 }
 
 function _onVisibilityChange(ev){
-  // Only act while the waiting screen is active
-  var ws=document.getElementById('screen-waiting');
-  if(!ws||!ws.classList.contains('active'))return;
+  if(!_waitScreenActive())return;
+  var hidden=document.hidden;
+  if(ev&&ev.type==='pagehide')hidden=true;
+  else if(ev&&ev.type==='pageshow')hidden=false;
+  _dbg.v++;
+  if(hidden){ if(!_leaveTs)_leaveTs=Date.now(); }
+  else{ _backFromAway(false); }
+  _dbgShow();
+}
 
-  var _hidden=document.hidden;
-  if(ev&&ev.type==='pagehide')_hidden=true;
-  else if(ev&&ev.type==='pageshow')_hidden=false;
-
-  if(_hidden){
-    // User switched away to advertiser tab
-    _leaveTs=Date.now();
-  } else {
-    // User returned to CloudCash
-    if(!_leaveTs)return;
-    var awayMs=Date.now()-_leaveTs;
-    _leaveTs=0;
-    _awayAccumMs+=awayMs; // add this trip's time to the running total
-
-    if(_awayAccumMs<20000){
-      // ❌ Returned too soon — total time on the advertiser page is still
-      // under 20 s. Fail the task right away and tell them to redo it,
-      // rather than leaving them on a soft "try again" loop.
-      _engagementValid=false;
-      _showTaskFailed();
-    } else {
-      // ✅ Accumulated ≥20 s away — engagement valid
-      _engagementValid=true;
-      document.getElementById('wait-fail-notice').style.display='none';
-      if(_engagementTimeoutId){clearTimeout(_engagementTimeoutId);_engagementTimeoutId=null;}
-
-      if(_countdownFinished){
-        // The visible countdown already reached 0 while they were away —
-        // complete and credit the reward now.
-        _completeWait();
-      } else {
-        // Countdown is still ticking on its own; just update the status text.
-        document.getElementById('wait-reminder').style.display='flex';
-        document.getElementById('wait-status-text').textContent='Engagement confirmed — reward incoming!';
-        document.getElementById('wait-main-msg').innerHTML='Great! Stay on this page while the timer finishes.';
-      }
-    }
-  }
+// Runs every second while the timer screen is open. It catches cases where the
+// browser never sent a hidden/visible event but froze this page while the user
+// was away (the clock jumps forward when they come back).
+function _startAwayWatch(){
+  if(_awayWatch)clearInterval(_awayWatch);
+  _lastTick=Date.now();
+  _awayWatch=setInterval(function(){
+    if(!_waitScreenActive()){clearInterval(_awayWatch);_awayWatch=null;return;}
+    var now=Date.now(), gap=now-_lastTick; _lastTick=now;
+    if(!_leaveTs && gap>2500){ _awayAccumMs+=gap-1000; _dbg.t++; }
+    if(!_leaveTs && document.hidden){ _leaveTs=now; _leavePoll=true; }   // missed "hidden" event
+    else if(_leaveTs && _leavePoll && !document.hidden){ _backFromAway(true); } // missed "visible" event
+    if(!_engagementValid && !_leaveTs && _awayAccumMs>=20000) _markEngaged();
+    _dbgShow();
+  },1000);
 }
 
 // Shared helper: shows the "Task not completed" notice with a Try again
@@ -4898,6 +4934,7 @@ function retryCurrentTask(){
 // Shared helper: fires when the countdown hits 0 or elapsed ≥ 30 s
 function _completeWait(){
   if(waitInt){clearInterval(waitInt);waitInt=null;}
+  if(_awayWatch){clearInterval(_awayWatch);_awayWatch=null;}
   if(_engagementTimeoutId){clearTimeout(_engagementTimeoutId);_engagementTimeoutId=null;}
   document.title='🎉 '+currentTaskReward+' CCP Added To Your Account';
   document.getElementById('wait-status-text').textContent='🎉 Reward added!';
@@ -4947,6 +4984,8 @@ function startTask(id){
   _engagementValid=false;
   _countdownFinished=false;
   _bindVisibility();
+  _dbg={v:0,b:0,t:0};
+  _startAwayWatch();
   // Grace period: 30s buffer on top of the task duration to reach 20s away,
   // otherwise show the fail notice with a Try again button instead of
   // leaving the countdown frozen with no way forward.
@@ -4981,6 +5020,7 @@ function startWait(){
 
 function stopWait(){
   if(waitInt){clearInterval(waitInt);waitInt=null;}
+  if(_awayWatch){clearInterval(_awayWatch);_awayWatch=null;}
   if(_engagementTimeoutId){clearTimeout(_engagementTimeoutId);_engagementTimeoutId=null;}
   document.title=BRAND_NAME;
 }
