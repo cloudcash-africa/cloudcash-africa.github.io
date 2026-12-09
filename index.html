@@ -854,11 +854,11 @@ html,body{height:100%;height:100dvh;overflow:hidden;font-family:'Segoe UI',syste
   <div class="otp-body">
     <div class="otp-ring"><i class="ti ti-shield-check"></i></div>
     <div style="font-size:18px;font-weight:800;color:var(--text);margin-bottom:6px">Confirm it's you</div>
-    <div style="font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:1.25rem">Enter the code below to reset the password for<br><strong id="fp-otp-phone-display">--</strong></div>
+    <div style="font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:1.25rem">Enter the 6-digit reset code from CloudCash Support for<br><strong id="fp-otp-phone-display">--</strong></div>
     <div class="otp-code-card">
-      <div class="otp-code-label">Your one-time verification code</div>
-      <div class="otp-code-number" id="fp-otp-code-display">------</div>
-      <div class="otp-code-sub">This code is valid for 10 minutes.<br>Do not share it with anyone.</div>
+      <div class="otp-code-label">Get your reset code</div>
+      <div class="otp-code-sub" style="margin:6px 0 10px">Message CloudCash Support on WhatsApp with your phone number. They will send you a 6-digit code. It is valid for 30 minutes.</div>
+      <a href="#" onclick="window.open(SUPPORT_WA_LINK,'_blank');return false;" style="display:inline-block;background:#25D366;color:#fff;font-weight:700;font-size:13px;padding:9px 16px;border-radius:10px;text-decoration:none">Open WhatsApp Support</a>
     </div>
     <div class="alert error" id="fp-otp-alert"><i class="ti ti-alert-circle" style="font-size:16px;flex-shrink:0"></i><span id="fp-otp-alert-msg">Incorrect code. Try again.</span></div>
     <div class="otp-inputs">
@@ -2948,7 +2948,7 @@ async function loadPremiumActivityLog(){
     log.forEach(function(e){
       var d=new Date(e.created_at);
       var timeStr=d.toLocaleDateString('en-NG',{month:'short',day:'numeric'})+' · '+d.toLocaleTimeString('en-NG',{hour:'2-digit',minute:'2-digit'});
-      html+='<div class="prem-log-item"><div class="prem-log-ic">☁️</div><div class="log-info"><div class="log-title">'+e.task_title+'</div><div class="log-time">'+timeStr+'</div></div><div class="prem-log-pts">+'+e.pts+' CCP</div></div>';
+      html+='<div class="prem-log-item"><div class="prem-log-ic">☁️</div><div class="log-info"><div class="log-title">'+esc(e.task_title)+'</div><div class="log-time">'+timeStr+'</div></div><div class="prem-log-pts">+'+e.pts+' CCP</div></div>';
     });
     el.innerHTML=html;
   }catch(err){el.innerHTML='<div class="log-empty" style="margin:0 1rem">Could not load activity.</div>';}
@@ -3547,34 +3547,26 @@ window.addEventListener('load',async function(){
     var saved=await idbGet('cc_token');
     if(saved){
       SESSION_TOKEN=saved;
-      // Validate session and load user
-      var rows=await sbGet('sessions','token=eq.'+saved+'&select=user_id,expires_at');
-      // A null expires_at (from sessions created before this was fixed to
-      // always be set) must NOT be treated as "already expired" — new
-      // Date(null) is Jan 1 1970, which is always in the past.
-      if(rows&&rows.length&&(!rows[0].expires_at||new Date(rows[0].expires_at)>new Date())){
-        var uid=rows[0].user_id;
-        var users=await sbGet('users','id=eq.'+uid);
-        if(users&&users.length){
-          var u=users[0];
-          if(u.permanently_disabled||u.suspended||u.is_suspended){
-            // Account was suspended/disabled since the last visit — clean up
-            // the session and send them back to login with an explanation.
-            SESSION_TOKEN=null;
-            await idbDel('cc_token');
-            try{await sbDelete('sessions','token=eq.'+saved);}catch(e2){}
-            hideLoading();
-            goTo('auth');
-            showAlert('login-alert','error', u.permanently_disabled
-              ? 'This account has been permanently disabled. Contact support for help.'
-              : 'Your account has been suspended. Contact support for more information.');
-            return;
-          }
-          _applyUser(u);
+      // Ask the server who this session belongs to (null = expired / invalid)
+      var u=await sbRpc('cc_me',{});
+      if(u&&u.id){
+        if(u.permanently_disabled||u.suspended||u.is_suspended){
+          // Account was suspended/disabled since the last visit — clean up
+          // the session and send them back to login with an explanation.
+          SESSION_TOKEN=null;
+          await idbDel('cc_token');
+          try{await sbDelete('sessions','token=eq.'+saved);}catch(e2){}
           hideLoading();
-          enterApp(false);
+          goTo('auth');
+          showAlert('login-alert','error', u.permanently_disabled
+            ? 'This account has been permanently disabled. Contact support for help.'
+            : 'Your account has been suspended. Contact support for more information.');
           return;
         }
+        _applyUser(u);
+        hideLoading();
+        enterApp(false);
+        return;
       }
       // Invalid session, clean up
       SESSION_TOKEN=null;
@@ -3629,7 +3621,7 @@ function updateHomeGreeting(){
   var firstName=(S.userName||'').trim().split(' ')[0]||'';
   el.textContent=firstName?(greet+', '+firstName+' 👋'):(greet+' 👋');
 }
-function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function checkRefCode(v){document.getElementById('ref-tag').style.display=v.trim().length>=4?'':'none';}
 
 // ══════════════════════════════════════════════════════════
@@ -3648,34 +3640,29 @@ async function doLogin(){
   document.getElementById('login-btn').disabled=true;
 
   try{
-    var hash=await hashPwd(pass);
-    var users=await sbGet('users','phone=eq.'+encodeURIComponent(np)+'&select=*');
-    if(!users||!users.length){
-      showAlert('login-alert','error','No account found. Please create an account first.');
-      setFE('login-phone',true);hideLoading();document.getElementById('login-btn').disabled=false;return;
-    }
-    var u=users[0];
-    if(u.password!==hash){
-      showAlert('login-alert','error','Incorrect password. Please try again.');
-      setFE('login-pass',true);showE('err-lpw',true,'Incorrect password.');
+    var res=await sbRpc('cc_login',{p_phone:np,p_password:pass});
+    if(!res||!res.ok){
+      var er=res&&res.error;
+      if(er==='not_found'){
+        showAlert('login-alert','error','No account found. Please create an account first.');
+        setFE('login-phone',true);
+      }else if(er==='bad_password'){
+        showAlert('login-alert','error','Incorrect password. Please try again.');
+        setFE('login-pass',true);showE('err-lpw',true,'Incorrect password.');
+      }else if(er==='locked'){
+        showAlert('login-alert','error','Too many wrong attempts. Please wait '+(res.minutes||15)+' minutes, or use "Forgot password".');
+      }else if(er==='disabled'){
+        showAlert('login-alert','error','This account has been permanently disabled. Contact support for help.');
+      }else if(er==='suspended'){
+        showAlert('login-alert','error','Your account has been suspended. Contact support for more information.');
+      }else{
+        showAlert('login-alert','error','Could not sign in. Please try again.');
+      }
       hideLoading();document.getElementById('login-btn').disabled=false;return;
     }
-    if(u.permanently_disabled){
-      showAlert('login-alert','error','This account has been permanently disabled. Contact support for help.');
-      hideLoading();document.getElementById('login-btn').disabled=false;return;
-    }
-    if(u.suspended||u.is_suspended){
-      showAlert('login-alert','error','Your account has been suspended. Contact support for more information.');
-      hideLoading();document.getElementById('login-btn').disabled=false;return;
-    }
-    // Create session — 90-day expiry so login actually persists across
-    // app relaunches/reloads (a null expires_at was being read back as
-    // Jan 1 1970, i.e. "already expired", forcing a re-login every time).
-    var token=genToken();
-    await sbPost('sessions',{user_id:u.id,token:token,expires_at:new Date(Date.now()+90*24*60*60*1000).toISOString()});
-    SESSION_TOKEN=token;
-    await idbSet('cc_token',token);
-    _applyUser(u);
+    SESSION_TOKEN=res.token;
+    await idbSet('cc_token',res.token);
+    _applyUser(res.user);
     hideLoading();
     document.getElementById('login-btn').disabled=false;
     document.getElementById('login-alert').classList.remove('show');
@@ -3695,6 +3682,7 @@ async function doSignup(){
   var pass=document.getElementById('su-pass').value;
   var e=false;
   showE('err-sn',!name);setFE('su-name',!name);if(!name)e=true;
+  if(name && !/^[\p{L}\p{M}' .\-]{2,60}$/u.test(name)){ showAlert('signup-alert','error','Please use letters only in your name (no symbols or numbers).'); return; }
   var ok=/^[0-9+\s\-]{7,}$/.test(phone);
   // Country-specific length validation
   var selCntryForPhone=document.getElementById('su-country').value||'NG';
@@ -3718,36 +3706,14 @@ async function doSignup(){
   document.getElementById('signup-btn').disabled=true;
 
   try{
-    var existing=await sbGet('users','phone=eq.'+encodeURIComponent(np)+'&select=id');
-    if(existing&&existing.length){
+    var _dId = await getDeviceId();
+    var _dComp = await getDeviceComponents();
+    var chk = await sbRpc('cc_signup_check',{p_phone:np,p_device_id:_dId,p_fp:_dComp});
+    if(chk && chk.error==='phone_taken'){
       showAlert('signup-alert','error','This phone is already registered. Please sign in.');
       setFE('su-phone',true);hideLoading();document.getElementById('signup-btn').disabled=false;return;
     }
-    // ── Device bypass check — blocks a second account from the same ──
-    // physical device, even from a different browser. Runs before the
-    // OTP screen so a blocked attempt never gets that far.
-    var _dId = await getDeviceId();
-    var _dComp = await getDeviceComponents();
-    var _bypass = await _checkDeviceBypass(_dId, _dComp, _detectedIp);
-    if(_bypass.blocked){
-      try{
-        await sbPost('device_registrations',{
-          device_id:        _dId,
-          user_id:          null,
-          username:         name || '',
-          phone:            np || '',
-          bonus_given:      false,
-          referral_counted: false,
-          registered_at:    new Date().toISOString(),
-          device_status:    'blocked_bypass_attempt',
-          ip_address:       _detectedIp || '',
-          fp_components:    _dComp,
-          match_type:       _bypass.matchType,
-          matched_device_id:_bypass.matchedDeviceId || null,
-          matched_user_id:  _bypass.matchedUserId || null,
-          blocked:          true
-        });
-      }catch(e){ console.warn('[CloudCash] bypass log failed (non-fatal)', e); }
+    if(chk && chk.error==='device_blocked'){
       showAlert('signup-alert','error','It looks like you\'re trying to create multiple accounts. CloudCash does not support multiple accounts per person or device. If you believe this is a mistake, please contact support.');
       hideLoading();document.getElementById('signup-btn').disabled=false;return;
     }
@@ -3788,102 +3754,29 @@ async function verifyOTP(){
   document.getElementById('otp-btn').disabled=true;
 
   try{
-    var usedRef=pending.refCode.length>=4;
-    var inits=getInits(pending.name);
-    var rc=inits+Math.floor(1000+Math.random()*9000);
-    var nr=getNextReset();
-    var hash=await hashPwd(pending.password);
-
-    // ── Device bonus protection (Supabase-backed) ─────────
     var deviceId = await getDeviceId();
-    // _deviceBonusAlreadyClaimed now checks Supabase first,
-    // so clearing localStorage cannot bypass the protection.
-    var deviceBonusClaimed = await _deviceBonusAlreadyClaimed(deviceId);
-    var pts = deviceBonusClaimed ? 0 : 200; // Only award 200 CCP if first account on device
-    // ─────────────────────────────────────────────────────
-
-    // ── Referral protection — device duplicate check ──────
-    // Only the FIRST account from a device counts as a referral.
-    // Check Supabase for any prior registration on this device.
-    var deviceIsFirstReg = !deviceBonusClaimed; // bonus = first reg proxy
-    // If bonus was NOT claimed, double-check by counting prior regs on device
-    if(deviceIsFirstReg){
-      try{
-        var priorRegs = await sbGet(
-          'device_registrations',
-          'device_id=eq.'+encodeURIComponent(deviceId)+'&select=id&limit=1'
-        );
-        // If any row exists the bonus check above was wrong (edge case), treat as duplicate
-        if(priorRegs && priorRegs.length) deviceIsFirstReg = false;
-      }catch(e){ /* network error — keep deviceIsFirstReg=true */ }
+    var res = await sbRpc('cc_signup',{p:{
+      name:pending.name, phone:pending.phone, password:pending.password,
+      country:pending.country||'NG', ip_country:pending.ipCountry||'',
+      custom_currency:pending.customCurrency||'', ref_code:pending.refCode||'',
+      device_id:deviceId, fp_components:await getDeviceComponents()
+    }});
+    if(!res||!res.ok){
+      var er=res&&res.error, em='Could not create your account. Please try again.';
+      if(er==='phone_taken') em='This phone is already registered. Please sign in.';
+      else if(er==='device_blocked') em='It looks like you\'re trying to create multiple accounts. CloudCash does not support multiple accounts per person or device. If you believe this is a mistake, please contact support.';
+      else if(er==='rate_limited') em='Too many sign-ups from this network right now. Please try again later.';
+      else if(er==='bad_name') em='Please use letters only in your name.';
+      else if(er==='bad_password') em='Your password must be at least 6 characters.';
+      showAlert('otp-alert','error',em);
+      hideLoading();document.getElementById('otp-btn').disabled=false;return;
     }
-    // Referral is valid only when this is the very first registration from this device
-    var referralIsValid = usedRef && deviceIsFirstReg;
-    // ─────────────────────────────────────────────────────
-
-    // Verify referral code exists
-    var referrerId=null;
-    if(usedRef){
-      var refs=await sbGet('users','ref_code=eq.'+encodeURIComponent(pending.refCode)+'&select=id,pts,total_refs');
-      if(refs&&refs.length){referrerId=refs[0].id;}
-      else{usedRef=false; referralIsValid=false;}
-    }
-
-    // Create user in Supabase
-    var newUsers=await sbPost('users',{
-      phone:pending.phone,name:pending.name,password:hash,
-      ref_code:rc,used_ref:usedRef,pts:pts,
-      tasks_done:{},total_refs:0,next_reset:nr,
-      country:pending.country||'NG',ip_country:pending.ipCountry||'',
-      custom_currency_code:pending.customCurrency||null
-    });
-    var newUser=Array.isArray(newUsers)?newUsers[0]:newUsers;
-
-    // Create session — 90-day expiry (see doLogin for why this matters)
-    var token=genToken();
-    await sbPost('sessions',{user_id:newUser.id,token:token,expires_at:new Date(Date.now()+90*24*60*60*1000).toISOString()});
-    SESSION_TOKEN=token;
-    await idbSet('cc_token',token);
-
-    // Credit referrer — only if referral is valid (first device registration)
-    if(referralIsValid && referrerId){
-      var refRow=await sbGet('users','id=eq.'+referrerId+'&select=pts,total_refs');
-      if(refRow&&refRow.length){
-        await sbPatch('users','id=eq.'+referrerId,{
-          pts:(refRow[0].pts||0)+200,
-          total_refs:(refRow[0].total_refs||0)+1
-        });
-        await sbPost('referrals',{referrer_id:referrerId,referred_id:newUser.id,pts_awarded:200});
-      }
-    }
-
-    // ── Mark device bonus claimed & save to Supabase ──────
-    if(!deviceBonusClaimed){
-      await _markDeviceBonusClaimed();
-    }
-    // Save device registration record to Supabase.
-    // This is the authoritative store the admin dashboard reads.
-    try{
-      await sbPost('device_registrations',{
-        device_id:        deviceId,
-        user_id:          newUser.id,
-        username:         pending.name || '',
-        phone:            pending.phone || '',
-        bonus_given:      !deviceBonusClaimed,
-        referral_counted: referralIsValid,
-        registered_at:    new Date().toISOString(),
-        device_status:    deviceIsFirstReg ? 'normal' : 'duplicate',
-        ip_address:       _detectedIp || '',
-        fp_components:    await getDeviceComponents(),
-        match_type:       'none',
-        blocked:          false
-      });
-    }catch(e){ console.warn('[CloudCash] device_registrations log failed (non-fatal)',e); }
-    // ─────────────────────────────────────────────────────
-
-    _applyUser(newUser);
-    S.usedRef=usedRef;
-    S._deviceBonusClaimed=deviceBonusClaimed; // pass flag to enterApp
+    SESSION_TOKEN=res.token;
+    await idbSet('cc_token',res.token);
+    if(res.bonus_given) await _markDeviceBonusClaimed();
+    _applyUser(res.user);
+    S.usedRef=!!res.user.used_ref;
+    S._deviceBonusClaimed=!res.bonus_given; // pass flag to enterApp
     _clearRefCode(); // referral applied — remove from storage
     window._autoRefCode = null;
     hideLoading();
@@ -3902,7 +3795,7 @@ async function verifyOTP(){
 // Step 1: look up the phone → Step 2: confirm code → Step 3: set
 // a new password, hashed the same way as signup/login.
 // ══════════════════════════════════════════════════════════
-var _fpOTP='', _fpUserId=null, _fpPhoneDisplay='';
+var _fpOTP='', _fpUserId=null, _fpPhoneDisplay='', _fpCode='';
 
 async function submitForgotPhone(){
   var phone=document.getElementById('fp-phone').value.trim();
@@ -3914,24 +3807,21 @@ async function submitForgotPhone(){
   showLoading('Looking up your account…');
   document.getElementById('fp-phone-btn').disabled=true;
   try{
-    var users=await sbGet('users','phone=eq.'+encodeURIComponent(np)+'&select=id,phone,permanently_disabled,suspended,is_suspended');
-    if(!users||!users.length){
+    var res=await sbRpc('cc_request_reset',{p_phone:np});
+    if(!res||!res.ok){
       hideLoading();document.getElementById('fp-phone-btn').disabled=false;
-      setFE('fp-phone',true);
-      showAlert('fp-phone-alert','error','No account found with this phone number.');
+      var fe=res&&res.error;
+      if(fe==='not_found'){ setFE('fp-phone',true); showAlert('fp-phone-alert','error','No account found with this phone number.'); }
+      else if(fe==='blocked'){ showAlert('fp-phone-alert','error','This account is suspended or disabled. Contact support for help.'); }
+      else if(fe==='too_many'){ showAlert('fp-phone-alert','error','Too many reset requests. Please try again in an hour, or contact support.'); }
+      else{ showAlert('fp-phone-alert','error','Could not start the reset. Please try again.'); }
       return;
     }
-    var u=users[0];
-    if(u.permanently_disabled||u.suspended||u.is_suspended){
-      hideLoading();document.getElementById('fp-phone-btn').disabled=false;
-      showAlert('fp-phone-alert','error','This account is suspended or disabled. Contact support for help.');
-      return;
-    }
-    _fpUserId=u.id;
-    _fpPhoneDisplay=u.phone;
-    _fpOTP=String(Math.floor(100000+Math.random()*900000));
+    _fpUserId=np;            // we only need the phone from here on
+    _fpPhoneDisplay=np;
+    _fpOTP='';
+    _fpCode='';
     document.getElementById('fp-otp-phone-display').textContent=_fpPhoneDisplay;
-    document.getElementById('fp-otp-code-display').textContent=_fpOTP;
     clearFpOTP();
     document.getElementById('fp-otp-alert').classList.remove('show');
     hideLoading();document.getElementById('fp-phone-btn').disabled=false;
@@ -3945,14 +3835,20 @@ async function submitForgotPhone(){
 function clearFpOTP(){for(var i=0;i<6;i++){var b=document.getElementById('fob'+i);b.value='';b.classList.remove('filled','erbox');}}
 function fpOtpIn(i){var b=document.getElementById('fob'+i);var v=b.value.replace(/[^0-9]/g,'');b.value=v;if(v){b.classList.add('filled');if(i<5)document.getElementById('fob'+(i+1)).focus();}else b.classList.remove('filled');}
 function fpOtpKey(e,i){if(e.key==='Backspace'&&!document.getElementById('fob'+i).value&&i>0)document.getElementById('fob'+(i-1)).focus();}
-function resendForgotOTP(){_fpOTP=String(Math.floor(100000+Math.random()*900000));document.getElementById('fp-otp-code-display').textContent=_fpOTP;clearFpOTP();document.getElementById('fp-otp-alert').classList.remove('show');}
+async function resendForgotOTP(){
+  try{
+    var r=await sbRpc('cc_request_reset',{p_phone:_fpPhoneDisplay});
+    clearFpOTP();
+    showAlert('fp-otp-alert',r&&r.ok?'success':'error',r&&r.ok?'A new code has been prepared. Ask support for it.':'Please wait before requesting another code.');
+  }catch(e){ showAlert('fp-otp-alert','error','Network error. Please try again.'); }
+}
 
 function verifyForgotOTP(){
   var entered='';for(var i=0;i<6;i++)entered+=document.getElementById('fob'+i).value;
   if(entered.length<6){showAlert('fp-otp-alert','error','Please enter the complete 6-digit code.');return;}
-  if(entered!==_fpOTP){for(var i=0;i<6;i++)document.getElementById('fob'+i).classList.add('erbox');showAlert('fp-otp-alert','error','Incorrect code. Please check and try again.');return;}
+  _fpCode=entered;   // the server checks the code when the new password is saved
   document.getElementById('fp-newpass').value='';
-  document.getElementById('fp-newpass2').value='';
+    document.getElementById('fp-newpass2').value='';
   document.getElementById('fp-newpass-alert').classList.remove('show');
   goTo('fp-newpass');
 }
@@ -3971,12 +3867,19 @@ async function submitNewPassword(){
   showLoading('Updating your password…');
   document.getElementById('fp-newpass-btn').disabled=true;
   try{
-    var hash=await hashPwd(p1);
-    await sbPatch('users','id=eq.'+_fpUserId,{password:hash});
-    // Invalidate any existing sessions for this account for security,
-    // so old logged-in sessions can't keep using the previous password's session.
-    try{ await sbDelete('sessions','user_id=eq.'+_fpUserId); }catch(e2){}
-    _fpUserId=null;_fpOTP='';_fpPhoneDisplay='';
+    var rr=await sbRpc('cc_reset_password',{p_phone:_fpPhoneDisplay,p_code:_fpCode,p_new:p1});
+    if(!rr||!rr.ok){
+      hideLoading();document.getElementById('fp-newpass-btn').disabled=false;
+      if(rr&&rr.error==='invalid_code'){
+        showAlert('fp-newpass-alert','error','That code is wrong or has expired. Go back and enter the correct code.');
+        clearFpOTP(); goTo('fp-otp');
+      }else{
+        showAlert('fp-newpass-alert','error','Could not reset your password. Please try again.');
+      }
+      return;
+    }
+    _fpCode='';
+        _fpUserId=null;_fpOTP='';_fpPhoneDisplay='';
     hideLoading();document.getElementById('fp-newpass-btn').disabled=false;
     document.getElementById('login-phone').value='';
     document.getElementById('login-pass').value='';
@@ -4553,8 +4456,8 @@ async function refreshTasksAndRender(){
 }
 function tHTML(t,done,num){
   var reward=t.reward||100, duration=t.duration||30;
-  if(done)return '<div class="task-card done-card"><div class="task-ic done"><i class="ti ti-circle-check"></i></div><div class="task-info"><div class="task-title">'+(num?t.id+'. ':'')+t.title+'</div><div class="task-meta">✓ Completed · refreshes in <span class="refresh-cd">'+fmtCD(Math.max(0,S.nextReset-Date.now()))+'</span></div></div><div class="task-rew done">+'+reward+' pts</div></div>';
-  return '<div class="task-card" onclick="startTask('+t.id+')"><div class="task-ic survey"><i class="ti ti-clipboard-list"></i></div><div class="task-info"><div class="task-title">'+(num?t.id+'. ':'')+t.title+'</div><div class="task-meta"><i class="ti ti-clock" style="font-size:12px"></i> '+duration+' sec wait · earn '+reward+' pts</div></div><div class="task-rew">+'+reward+' pts</div></div>';
+  if(done)return '<div class="task-card done-card"><div class="task-ic done"><i class="ti ti-circle-check"></i></div><div class="task-info"><div class="task-title">'+(num?t.id+'. ':'')+esc(t.title)+'</div><div class="task-meta">✓ Completed · refreshes in <span class="refresh-cd">'+fmtCD(Math.max(0,S.nextReset-Date.now()))+'</span></div></div><div class="task-rew done">+'+reward+' pts</div></div>';
+  return '<div class="task-card" onclick="startTask('+t.id+')"><div class="task-ic survey"><i class="ti ti-clipboard-list"></i></div><div class="task-info"><div class="task-title">'+(num?t.id+'. ':'')+esc(t.title)+'</div><div class="task-meta"><i class="ti ti-clock" style="font-size:12px"></i> '+duration+' sec wait · earn '+reward+' pts</div></div><div class="task-rew">+'+reward+' pts</div></div>';
 }
 
 // video_task_completions: {user_id, task_id, youtube_id} — permanent
@@ -4721,13 +4624,13 @@ function sponsoredTHTML(t){
   var sub=_sponsoredSubs[t.id];
   var reward=t.reward||100;
   if(sub&&sub.status==='approved'){
-    return '<div class="task-card done-card"><div class="task-ic done"><i class="ti ti-circle-check"></i></div><div class="task-info"><div class="task-title">🎯 '+t.title+'</div><div class="task-meta">✓ Approved · reward credited</div></div><div class="task-rew done">+'+reward+' pts</div></div>';
+    return '<div class="task-card done-card"><div class="task-ic done"><i class="ti ti-circle-check"></i></div><div class="task-info"><div class="task-title">🎯 '+esc(t.title)+'</div><div class="task-meta">✓ Approved · reward credited</div></div><div class="task-rew done">+'+reward+' pts</div></div>';
   }
   if(sub&&sub.status==='pending'){
-    return '<div class="task-card done-card"><div class="task-ic refer"><i class="ti ti-clock"></i></div><div class="task-info"><div class="task-title">🎯 '+t.title+'</div><div class="task-meta">⏳ Screenshot submitted · pending review</div></div><div class="task-rew done">+'+reward+' pts</div></div>';
+    return '<div class="task-card done-card"><div class="task-ic refer"><i class="ti ti-clock"></i></div><div class="task-info"><div class="task-title">🎯 '+esc(t.title)+'</div><div class="task-meta">⏳ Screenshot submitted · pending review</div></div><div class="task-rew done">+'+reward+' pts</div></div>';
   }
   var meta=(sub&&sub.status==='rejected')?'❌ Rejected · tap to resubmit':'🎯 Sponsored · screenshot required';
-  return '<div class="task-card" onclick="startSponsoredTask(\''+t.id+'\')"><div class="task-ic refer"><i class="ti ti-star"></i></div><div class="task-info"><div class="task-title">🎯 '+t.title+'</div><div class="task-meta">'+meta+'</div></div><div class="task-rew gold">+'+reward+' pts</div></div>';
+  return '<div class="task-card" onclick="startSponsoredTask(\''+t.id+'\')"><div class="task-ic refer"><i class="ti ti-star"></i></div><div class="task-info"><div class="task-title">🎯 '+esc(t.title)+'</div><div class="task-meta">'+meta+'</div></div><div class="task-rew gold">+'+reward+' pts</div></div>';
 }
 
 function renderSponsoredTasks(){
@@ -5738,7 +5641,7 @@ async function renderActivityLog(){
     log.forEach(function(e){
       var d=new Date(e.created_at);
       var timeStr=d.toLocaleDateString('en-NG',{month:'short',day:'numeric'})+' · '+d.toLocaleTimeString('en-NG',{hour:'2-digit',minute:'2-digit'});
-      html+='<div class="log-item"><div class="log-ic"><i class="ti ti-circle-check"></i></div><div class="log-info"><div class="log-title">'+e.task_title+'</div><div class="log-time">'+timeStr+'</div></div><div class="log-pts">+'+e.pts+' pts</div></div>';
+      html+='<div class="log-item"><div class="log-ic"><i class="ti ti-circle-check"></i></div><div class="log-info"><div class="log-title">'+esc(e.task_title)+'</div><div class="log-time">'+timeStr+'</div></div><div class="log-pts">+'+e.pts+' pts</div></div>';
     });
     el.innerHTML=html;
     if(viewAllEl)viewAllEl.style.display='';
@@ -5774,7 +5677,7 @@ async function renderFullActivityLog(reset){
     (log||[]).forEach(function(e){
       var d=new Date(e.created_at);
       var timeStr=d.toLocaleDateString('en-NG',{month:'short',day:'numeric',year:'numeric'})+' · '+d.toLocaleTimeString('en-NG',{hour:'2-digit',minute:'2-digit'});
-      html+='<div class="log-item"><div class="log-ic"><i class="ti ti-circle-check"></i></div><div class="log-info"><div class="log-title">'+e.task_title+'</div><div class="log-time">'+timeStr+'</div></div><div class="log-pts">+'+e.pts+' pts</div></div>';
+      html+='<div class="log-item"><div class="log-ic"><i class="ti ti-circle-check"></i></div><div class="log-info"><div class="log-title">'+esc(e.task_title)+'</div><div class="log-time">'+timeStr+'</div></div><div class="log-pts">+'+e.pts+' pts</div></div>';
     });
     el.insertAdjacentHTML('beforeend', html);
     _fullLogOffset += (log||[]).length;
@@ -5893,24 +5796,16 @@ async function changePassword(){
   var btn=document.getElementById('sec-save-btn');
   if(btn){btn.disabled=true;btn.innerHTML='<i class="ti ti-loader"></i> Updating…';}
   try{
-    // Re-check the current password against a fresh copy from the server
-    var rows=await sbGet('users','id=eq.'+S.id+'&select=password');
-    var currentHash=(rows&&rows[0]&&rows[0].password)||'';
-    var enteredHash=await hashPwd(current);
-    if(enteredHash!==currentHash){
-      showAlert('sec-alert','error','Your current password is incorrect.');
-      setFE('sec-current-pass',true);
+    var cr=await sbRpc('cc_change_password',{p_old:current,p_new:p1});
+    if(!cr||!cr.ok){
+      var ce=cr&&cr.error;
+      if(ce==='wrong_password'){ showAlert('sec-alert','error','Your current password is incorrect.'); setFE('sec-current-pass',true); }
+      else if(ce==='same_password'){ showAlert('sec-alert','error','New password must be different from your current password.'); }
+      else if(ce==='weak'){ showAlert('sec-alert','error','New password must be at least 6 characters.'); }
+      else{ showAlert('sec-alert','error','Could not update your password. Please sign in again and retry.'); }
       return;
     }
-    if(p1===current){
-      showAlert('sec-alert','error','New password must be different from your current password.');
-      return;
-    }
-    var newHash=await hashPwd(p1);
-    await sbPatch('users','id=eq.'+S.id,{password:newHash});
-    // Invalidate every OTHER session for this account, keep this one logged in
-    try{ await sbDelete('sessions','user_id=eq.'+S.id+'&token=neq.'+SESSION_TOKEN); }catch(e2){}
-    resetSecurityForm();
+        resetSecurityForm();
     showAlert('sec-alert','success','✅ Password updated! You\'ll stay signed in here, but any other device will need the new password.');
   }catch(err){
     showAlert('sec-alert','error','Error updating password: '+(err.message||'Please try again.'));
@@ -5971,7 +5866,7 @@ async function renderReferralList(){
     }
     var ids=refs.map(function(r){return r.referred_id;});
     var idFilter='id=in.('+ids.join(',')+')';
-    var users=await sbGet('users',idFilter+'&select=id,name,active_seconds,suspended,is_suspended,permanently_disabled,active_time_grandfathered,total_tasks_completed');
+    var users=await sbRpc('cc_referred_users',{});
     var userMap={};
     (users||[]).forEach(function(u){userMap[u.id]=u;});
     var qualified=0;
@@ -6184,7 +6079,7 @@ function renderWdList(){
     return '<div style="background:var(--surface);border-radius:var(--rsm);border:1px solid var(--border);padding:.8rem 1rem;margin-bottom:.5rem;display:flex;align-items:center;gap:10px">'
       +'<div style="flex:1;min-width:0">'
       +'<div style="font-size:13px;font-weight:700;color:var(--text)">'+r.amount.toLocaleString()+' CCP</div>'
-      +'<div style="font-size:11px;color:var(--muted);margin-top:2px">'+(r.withdrawal_provider||r.bank)+' · '+r.account+'</div>'
+      +'<div style="font-size:11px;color:var(--muted);margin-top:2px">'+esc(r.withdrawal_provider||r.bank)+' · '+esc(r.account)+'</div>'
       +'<div style="font-size:11px;color:var(--muted)">'+d+'</div>'
       +'</div>'
       +'<span style="font-size:11px;font-weight:700;background:'+statusBg+';color:'+statusColor+';padding:4px 10px;border-radius:20px;white-space:nowrap">'+statusLabel+'</span>'
@@ -6220,7 +6115,7 @@ async function loadLeaderboard(){
   emptyEl.style.display='none';
   try{
     var rows;
-    rows=await sbGet('users','select=id,name,total_refs,permanently_disabled,suspended,is_suspended&order=total_refs.desc.nullslast&limit=50');
+    rows=await sbRpc('cc_leaderboard',{});
     rows=(rows||[]).filter(function(r){return !r.permanently_disabled&&!r.suspended&&!r.is_suspended&&(r.total_refs||0)>0;}).slice(0,20);
     if(!rows||!rows.length){listEl.innerHTML='';emptyEl.style.display='block';emptyEl.innerHTML=emptyStateHTML('ti-trophy','gold','No data yet','Be the first one on the board!');return;}
     var medals=['🥇','🥈','🥉'];
@@ -6230,8 +6125,8 @@ async function loadLeaderboard(){
       var isMe=S.id&&r.id===S.id;
       return '<div style="display:flex;align-items:center;gap:10px;background:'+(isMe?'var(--gl)':'var(--surface)')+';border:1px solid '+(isMe?'var(--g)':'var(--border)')+';border-radius:var(--rsm);padding:.7rem .9rem;margin-bottom:.5rem">'
         +'<div style="width:30px;text-align:center;font-size:'+(i<3?'18px':'13px')+';font-weight:800;color:var(--muted);flex-shrink:0">'+rankDisplay+'</div>'
-        +'<div style="width:34px;height:34px;border-radius:50%;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--text);flex-shrink:0">'+maskLbName(r.name).charAt(0).toUpperCase()+'</div>'
-        +'<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+maskLbName(r.name)+(isMe?' (You)':'')+'</div></div>'
+        +'<div style="width:34px;height:34px;border-radius:50%;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--text);flex-shrink:0">'+esc(maskLbName(r.name).charAt(0).toUpperCase())+'</div>'
+        +'<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(maskLbName(r.name))+(isMe?' (You)':'')+'</div></div>'
         +'<div style="font-size:12px;font-weight:700;color:var(--g);white-space:nowrap">'+value+'</div>'
         +'</div>';
     }).join('');
@@ -6430,8 +6325,8 @@ function renderNotifList(){
     html+='<div class="'+cls+'" onclick="openNotif(\''+n.id+'\')">'
       +'<div class="notif-ic '+ic+'"><i class="ti '+n.iconClass+'"></i></div>'
       +'<div class="notif-body-wrap">'
-      +'<div class="notif-title">'+n.title+'</div>'
-      +'<div class="notif-preview">'+n.preview+'</div>'
+      +'<div class="notif-title">'+esc(n.title)+'</div>'
+      +'<div class="notif-preview">'+esc(n.preview)+'</div>'
       +'<div class="notif-meta">'+pip+'<span>'+n.date+'</span></div>'
       +'</div></div>';
   });

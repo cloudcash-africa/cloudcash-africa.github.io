@@ -278,7 +278,10 @@ td{padding:.8rem 1.1rem;font-size:13px;color:var(--text);vertical-align:middle}
           <h1>All Users</h1>
           <p>Every registered CloudCash account</p>
         </div>
-        <button class="refresh-btn" onclick="loadUsers()"><i class="ti ti-refresh" style="font-size:14px"></i> Refresh</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="refresh-btn" onclick="openResetCodes()"><i class="ti ti-key" style="font-size:14px"></i> Password reset codes</button>
+          <button class="refresh-btn" onclick="loadUsers()"><i class="ti ti-refresh" style="font-size:14px"></i> Refresh</button>
+        </div>
       </div>
       <div class="table-card">
         <div class="table-toolbar">
@@ -1095,6 +1098,23 @@ td{padding:.8rem 1.1rem;font-size:13px;color:var(--text);vertical-align:middle}
 </div>
 
 <!-- Device Monitoring: Send Warning Modal -->
+<div class="modal-bg" id="reset-modal" onclick="if(event.target===this)closeResetCodes()">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Password reset codes</h3>
+      <button class="modal-close" onclick="closeResetCodes()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:.75rem;line-height:1.5">
+        When a user taps "Forgot password" the app creates a 6-digit code here. Confirm it is really them (for example, they message you from the same WhatsApp number), then send them the code. Codes last 30 minutes.
+      </div>
+      <div id="reset-list" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.75rem">
+        <button onclick="loadResetCodes()" style="padding:9px 16px;background:var(--bg);color:var(--text);border:1.5px solid var(--border);border-radius:9px;font-size:13px;font-weight:600;cursor:pointer">Refresh</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="modal-bg" id="dm-warn-modal" onclick="if(event.target===this)closeDmWarnModal()">
   <div class="modal">
     <div class="modal-head">
@@ -3278,7 +3298,7 @@ async function confirmDeleteUser(){
   }
 }
 
-function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function datestamp(){ var d=new Date(); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
 
 // ══════════════════════════════════════════════════════════
@@ -3610,6 +3630,30 @@ function dmSendWarning(uid, name){
   if(btn){ btn.disabled = false; btn.innerHTML = '<i class="ti ti-send" style="font-size:13px;vertical-align:-1px"></i> Send Warning'; }
   document.getElementById('dm-warn-modal').classList.add('open');
 }
+
+// ── Password reset codes (users who tapped "Forgot password") ──
+function openResetCodes(){ document.getElementById('reset-modal').classList.add('open'); loadResetCodes(); }
+function closeResetCodes(){ document.getElementById('reset-modal').classList.remove('open'); }
+async function loadResetCodes(){
+  var box=document.getElementById('reset-list');
+  box.innerHTML='<div style="color:var(--muted);font-size:13px">Loading…</div>';
+  try{
+    var r=await fetch(SB_URL+'/rpc/admin_list_resets',{method:'POST',headers:sbHeaders(),body:'{}'});
+    if(!r.ok) throw new Error(await r.text());
+    var rows=await r.json();
+    if(!rows.length){ box.innerHTML='<div style="color:var(--muted);font-size:13px">No pending reset requests.</div>'; return; }
+    box.innerHTML=rows.map(function(x){
+      var mins=Math.max(0,Math.round((new Date(x.expires_at)-new Date())/60000));
+      return '<div style="border:1.5px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px">'
+        +'<div><div style="font-weight:700;font-size:13px">'+esc(x.name||'User')+'</div>'
+        +'<div style="font-size:12px;color:var(--muted)">'+esc(x.phone)+' · expires in '+mins+' min</div></div>'
+        +'<div style="font-size:22px;font-weight:800;letter-spacing:3px;font-family:monospace">'+esc(x.code)+'</div></div>';
+    }).join('');
+  }catch(e){
+    box.innerHTML='<div style="color:#DC2626;font-size:13px">Could not load codes. '+esc(e.message||'')+'</div>';
+  }
+}
+
 function closeDmWarnModal(){
   document.getElementById('dm-warn-modal').classList.remove('open');
   _dmWarnTargetId = null;
